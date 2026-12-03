@@ -6,8 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-03
+
+### Added
+
+- The inbox window is editable at runtime: `/settings` now shows a
+  **Workspace sidebar** card whose **Recent days** field sets how long a
+  finished conversation stays visible (0–30 days, default 7, fractions
+  allowed). Saving applies on the next paint without restarting the TUI,
+  because the field writes the existing `retentionHours` key through the host's
+  volatile-config seam; a hand-written value and the form describe the same
+  setting. Invalid drafts (negative, above 30, not a number) block the save.
+- Enlarging the window brings conversations back. The state file now remembers
+  finished rows for up to 30 days (the largest selectable window, still capped
+  at 300 rows) while the panel displays only the configured window, so a
+  narrower window hides rows instead of deleting them. The unread badge follows
+  the visible window, not the stored horizon. Raising the window now recovers
+  what it hid; only rows past 30 days stay gone.
+
 ### Documentation
 
+- Both READMEs describe the `/settings` card, the display-window/storage-horizon
+  split, and the updated meaning of raising `retentionHours`.
 - Both READMEs now call out the `dsh-tui.sidePanel.splitEnabled` prerequisite:
   the inbox is a split-column-only surface with no full-screen form, so it is
   invisible when the host's split layout is off. The dsh-TUI baseline now says

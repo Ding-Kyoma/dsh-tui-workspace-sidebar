@@ -26,11 +26,12 @@ import Schema from '@deepseek-ai/schemastery';
 import { createClipboard } from './copy.js';
 import { readAttachedSessionId } from './current.js';
 import { JUMP_SCENE_ID, createJumpQueue, createJumpScene } from './jump.js';
+import { MAX_RETENTION_MS } from './model.js';
 import { createPanel } from './panel.js';
 import { createQuestionRelay } from './questions.js';
 import { DEFAULT_STATE_FILE, createStore } from './store.js';
 import { createTracker } from './tracker.js';
-import { messagesFor, resolveLang } from './strings.js';
+import { SETTINGS_COPY, formatDays, messagesFor, resolveLang } from './strings.js';
 
 export const name = 'workspace-sidebar';
 export const PANEL_SUB_ID = 'inbox';
@@ -39,8 +40,15 @@ export const PANEL_ORDER = 10;
 export const DEFAULT_SHORTCUT = 'alt+w';
 /** Finished conversations linger this long after their last activity. */
 export const DEFAULT_RETENTION_HOURS = 7 * 24;
-/** A month is plenty; the 300-row cap bounds memory long before that. */
-const MAX_RETENTION_HOURS = 720;
+/** A month is plenty; the state file's 300-row cap bounds memory long before that. */
+const MAX_RETENTION_HOURS = MAX_RETENTION_MS / (60 * 60 * 1000);
+const HOUR_MS = 60 * 60 * 1000;
+/**
+ * The profile-entry id the bundle patch ships. `/settings` addresses a plugin
+ * by its entry id; the activation fiber exposes the live value and this is the
+ * fallback for hosts/tests that have no loader entry.
+ */
+export const DEFAULT_SETTINGS_NS = 'workspace-sidebar';
 
 /**
  * Cordis contract: the host validates and defaults a row's `config` against
@@ -52,7 +60,10 @@ export const Config = Schema.object({
   lang: Schema.union(['auto', 'zh', 'en']).default('auto'),
   stateFile: Schema.string().default(DEFAULT_STATE_FILE),
   shortcut: Schema.string().default(DEFAULT_SHORTCUT),
-  retentionHours: Schema.number().default(DEFAULT_RETENTION_HOURS),
+  // Volatile so `/settings` can retune the window without remounting the
+  // plugin. The loader validates the new value, commits it into this running
+  // reference and emits `loader/volatile-update`; `apply` re-reads it there.
+  retentionHours: Schema.number().default(DEFAULT_RETENTION_HOURS).volatile(),
   relayQuestions: Schema.boolean().default(true),
 });
 
@@ -65,6 +76,34 @@ function messageOf(error) {
 }
 
 /**
+ * Unwrap a Cordis volatile config reference. Plain values pass through, so
+ * hand-written configs and tests behave exactly as before.
+ * @param {unknown} value
+ * @returns {unknown}
+ */
+export function configValue(value) {
+  return value !== null && typeof value === 'object' && typeof value.get === 'function'
+    ? value.get()
+    : value;
+}
+
+/**
+ * The inbox window in hours, read through a volatile reference when present.
+ * `0` is meaningful (drop a conversation as soon as it is read); fractions are
+ * accepted so the window can be exercised by hand.
+ * @param {unknown} config
+ * @returns {number}
+ */
+export function retentionHoursOf(config) {
+  const source = config && typeof config === 'object' ? config : {};
+  const raw = configValue(source.retentionHours);
+  const hours = Number(raw);
+  return raw === undefined || raw === null || !Number.isFinite(hours) || hours < 0
+    ? DEFAULT_RETENTION_HOURS
+    : Math.min(hours, MAX_RETENTION_HOURS);
+}
+
+/**
  * @param {{lang?: unknown, stateFile?: unknown, shortcut?: unknown, retentionHours?: unknown, relayQuestions?: unknown}} [config]
  */
 export function normalizeConfig(config) {
@@ -74,13 +113,7 @@ export function normalizeConfig(config) {
     ? source.stateFile.trim()
     : DEFAULT_STATE_FILE;
   const shortcut = typeof source.shortcut === 'string' ? source.shortcut.trim() : DEFAULT_SHORTCUT;
-  const hours = Number(source.retentionHours);
-  // `0` is meaningful (old behaviour: drop a conversation as soon as it is
-  // read); fractions are accepted so the window can be exercised by hand.
-  const retentionHours = source.retentionHours === undefined || source.retentionHours === null
-    || !Number.isFinite(hours) || hours < 0
-    ? DEFAULT_RETENTION_HOURS
-    : Math.min(hours, MAX_RETENTION_HOURS);
+  const retentionHours = retentionHoursOf(source);
   // On by default: a background ask currently fails with NO_PROVIDER, and the
   // parking half of the relay is inert as soon as another answerer claims the
   // request. An explicit `false` is the escape hatch for a host that handles
@@ -91,8 +124,82 @@ export function normalizeConfig(config) {
 }
 
 /**
+ * The profile-entry id that owns this activation's settings namespace.
+ * `/settings` addresses a plugin by that id; the loader exposes it on the
+ * activation fiber, so a renamed row keeps working. Falls back to the id the
+ * shipped bundle patch uses.
+ * @param {any} ctx
+ * @returns {string}
+ */
+export function settingsNamespaceOf(ctx) {
+  try {
+    const id = ctx?.fiber?.entry?.options?.id;
+    return typeof id === 'string' && /^[a-z][a-z0-9_-]*$/u.test(id) ? id : DEFAULT_SETTINGS_NS;
+  } catch {
+    return DEFAULT_SETTINGS_NS;
+  }
+}
+
+/**
+ * Render stored hours as the days draft `/settings` edits.
+ * @param {unknown} value hours
+ * @returns {string}
+ */
+function daysDraftOf(value) {
+  const hours = Number(value);
+  if (!Number.isFinite(hours) || hours < 0) return '';
+  return formatDays(hours / 24);
+}
+
+/**
+ * Parse a days draft back to stored hours. An empty draft clears the user
+ * override; anything outside 0-30 days (or not a number) is rejected, which
+ * makes the settings screen block the save instead of writing junk.
+ * @param {string} text
+ * @returns {{kind: 'set', value: number} | {kind: 'clear'} | undefined}
+ */
+function daysDraftToHours(text) {
+  const draft = String(text ?? '').trim();
+  if (draft === '') return { kind: 'clear' };
+  const days = Number(draft);
+  if (!Number.isFinite(days) || days < 0 || days > MAX_RETENTION_HOURS / 24) return undefined;
+  // Trim float noise from values like 0.1 * 24; hours stay fractional.
+  return { kind: 'set', value: Math.round(days * 24 * 1000) / 1000 };
+}
+
+/**
+ * The declarative `/settings` card for the inbox window.
+ *
+ * The TUI owns rendering and saving; this only says which field is editable.
+ * The field edits the existing `retentionHours` config key in days, so a
+ * hand-written value and the form describe the same setting.
+ * @param {string} [ns] profile-entry id that owns the namespace
+ * @returns {{ns: string, title: string, descriptions: {zh: string}, fields: any[]}}
+ */
+export function settingsSectionFor(ns = DEFAULT_SETTINGS_NS) {
+  return {
+    ns,
+    title: SETTINGS_COPY.title,
+    descriptions: { zh: SETTINGS_COPY.titleZh },
+    fields: [
+      {
+        path: ['retentionHours'],
+        label: SETTINGS_COPY.daysLabel,
+        descriptions: { zh: SETTINGS_COPY.daysLabelZh },
+        hint: SETTINGS_COPY.daysHint,
+        hintDescriptions: { zh: SETTINGS_COPY.daysHintZh },
+        kind: 'number',
+        placeholder: SETTINGS_COPY.daysPlaceholder,
+        format: daysDraftOf,
+        parse: daysDraftToHours,
+      },
+    ],
+  };
+}
+
+/**
  * @param {import('@deepseek-ai/cordis').Context} ctx
- * @param {{lang?: 'zh' | 'en' | 'auto', stateFile?: string, shortcut?: string, retentionHours?: number, relayQuestions?: boolean}} [config]
+ * @param {{lang?: 'zh' | 'en' | 'auto', stateFile?: string, shortcut?: string, retentionHours?: number | {get(): number}, relayQuestions?: boolean}} [config]
  */
 export function apply(ctx, config = {}) {
   const logger = ctx?.logger;
@@ -113,9 +220,30 @@ export function apply(ctx, config = {}) {
       ctx,
       store,
       logger,
-      retentionMs: settings.retentionHours * 60 * 60 * 1000,
+      retentionMs: settings.retentionHours * HOUR_MS,
       probe: () => readAttachedSessionId(),
     });
+
+    /**
+     * Retune the window from the live config reference. A volatile save made in
+     * `/settings` updates the reference in place and emits the loader event;
+     * the panel's empty-state hint reads `settings.retentionHours`, so the two
+     * stay in step without remounting the activation.
+     */
+    function syncRetention() {
+      const hours = retentionHoursOf(config);
+      if (hours === settings.retentionHours) return;
+      settings.retentionHours = hours;
+      tracker.setRetentionMs(hours * HOUR_MS);
+    }
+    if (typeof ctx?.on === 'function') {
+      try {
+        ctx.on('loader/volatile-update', syncRetention);
+      } catch (error) {
+        warn('watching for live config updates failed', error);
+      }
+    }
+
     const queue = createJumpQueue();
     let sceneReady = false;
     let panelsService;
@@ -421,6 +549,42 @@ export function apply(ctx, config = {}) {
     }
 
     /**
+     * Register the `/settings` card. This is optional infrastructure: a host
+     * without the settings seam (or a rejected registration) loses the form,
+     * not the sidebar, and the config file keeps working either way.
+     *
+     * @param {any} ready
+     */
+    function mountSettings(ready) {
+      let sections;
+      try {
+        sections = ready.get('tuiSettingsSections', false);
+      } catch (error) {
+        warn('tuiSettingsSections is unavailable', error);
+        return;
+      }
+      if (!sections || typeof sections.register !== 'function') {
+        // The host does not expose the settings seam (older build or a test
+        // harness). That is not an error: the config file still works.
+        return;
+      }
+      let dispose;
+      try {
+        dispose = sections.register(settingsSectionFor(settingsNamespaceOf(ctx)));
+      } catch (error) {
+        warn('the settings section was rejected', error);
+        return;
+      }
+      if (typeof dispose === 'function' && typeof ready.effect === 'function') {
+        try {
+          ready.effect(() => dispose, 'workspace-sidebar settings');
+        } catch (error) {
+          warn('registering the settings lifecycle effect failed', error);
+        }
+      }
+    }
+
+    /**
      * The host namespaces a plugin panel with the *admitted* component id
      * (`workspace-sidebar:inbox`). Admission binds that identity a moment
      * after `apply`, while this plugin registers its panel in the same tick —
@@ -548,8 +712,12 @@ export function apply(ctx, config = {}) {
     if (typeof ctx?.inject === 'function') {
       // One injection for both: see mountHost() for the ownership reason.
       ctx.inject(['tuiPanels', 'tuiScenes'], mountHost);
+      // Settings carry no ownership relationship with the panel, so their own
+      // injected context is safe (and is the documented seam).
+      ctx.inject(['tuiSettingsSections'], mountSettings);
     } else {
       mountHost(ctx);
+      mountSettings(ctx);
     }
   } catch (error) {
     warn('activation failed', error);

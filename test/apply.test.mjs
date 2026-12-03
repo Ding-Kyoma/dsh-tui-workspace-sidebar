@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { DEFAULT_RETENTION_HOURS, PANEL_ICON, PANEL_ORDER, PANEL_SUB_ID, apply, normalizeConfig } from '../index.js';
 import { JUMP_SCENE_ID } from '../jump.js';
 
-async function makeHarness({ withPanels = true, withHost = false } = {}) {
+async function makeHarness({ withPanels = true, withHost = false, withSettings = true } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'workspace-sidebar-apply-'));
   const stateFile = join(directory, 'state.json');
   const registered = [];
@@ -16,6 +16,7 @@ async function makeHarness({ withPanels = true, withHost = false } = {}) {
   const commands = [];
   const mediatedCommands = [];
   const shortcuts = [];
+  const sections = [];
   const listeners = new Map();
   const services = {
     tuiPanels: withPanels
@@ -63,6 +64,14 @@ async function makeHarness({ withPanels = true, withHost = false } = {}) {
         return () => {};
       },
     },
+    tuiSettingsSections: withSettings
+      ? {
+        register(section) {
+          sections.push(section);
+          return () => {};
+        },
+      }
+      : undefined,
   };
 
   function makeReady() {
@@ -117,6 +126,7 @@ async function makeHarness({ withPanels = true, withHost = false } = {}) {
     commands,
     mediatedCommands,
     shortcuts,
+    sections,
     listeners,
   };
 }
@@ -263,4 +273,62 @@ test('apply tolerates a host that refuses the tuiToast lookup', async () => {
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(harness.registered.length, 1);
   assert.equal(typeof harness.registered[0].descriptor.component, 'function');
+});
+
+test('apply registers the /settings card under the activation entry id', async () => {
+  const harness = await makeHarness();
+  // A row renamed in cordis.patch.yml keeps a working settings card: the
+  // namespace follows the loader entry, with the shipped id as the fallback.
+  harness.ctx.fiber = { entry: { options: { id: 'hub-sidebar' } } };
+  apply(harness.ctx, { lang: 'en', stateFile: harness.stateFile, shortcut: 'off' });
+  await new Promise(resolve => setTimeout(resolve, 20));
+
+  assert.equal(harness.sections.length, 1);
+  const [section] = harness.sections;
+  assert.equal(section.ns, 'hub-sidebar');
+  assert.equal(section.title, 'Workspace sidebar');
+  assert.deepEqual(section.descriptions, { zh: '工作区侧栏' });
+  assert.equal(section.fields.length, 1);
+  const [field] = section.fields;
+  assert.deepEqual(field.path, ['retentionHours']);
+  assert.equal(field.kind, 'number');
+  assert.equal(field.label, 'Recent days');
+  assert.equal(field.format(336), '14');
+  assert.deepEqual(field.parse('14'), { kind: 'set', value: 336 });
+  assert.equal(field.parse('45'), undefined);
+});
+
+test('apply keeps working when the host has no settings seam', async () => {
+  const harness = await makeHarness({ withSettings: false });
+  assert.doesNotThrow(() => apply(harness.ctx, {
+    lang: 'en',
+    stateFile: harness.stateFile,
+    shortcut: 'off',
+  }));
+  await new Promise(resolve => setTimeout(resolve, 20));
+  // The panel still mounts; only the form is missing.
+  assert.equal(harness.registered.length, 1);
+  assert.equal(harness.sections.length, 0);
+});
+
+test('apply starts from a volatile config reference and reacts to its update', async () => {
+  const harness = await makeHarness();
+  let hours = 24;
+  const reference = { get: () => hours };
+  assert.doesNotThrow(() => apply(harness.ctx, {
+    lang: 'en',
+    stateFile: harness.stateFile,
+    shortcut: 'off',
+    retentionHours: reference,
+  }));
+  await new Promise(resolve => setTimeout(resolve, 20));
+
+  const update = harness.listeners.get('loader/volatile-update');
+  assert.equal(update?.length, 1);
+  // The loader commits the new value into the reference and emits the event;
+  // the running tracker must adopt it without a remount.
+  hours = 14 * 24;
+  assert.doesNotThrow(() => update[0]());
+  // A no-op event (same value) is harmless too.
+  assert.doesNotThrow(() => update[0]());
 });

@@ -720,3 +720,86 @@ test('getCurrentId follows the probe-driven reconcile', () => {
   tracker.reconcile();
   assert.equal(tracker.getCurrentId(), 'a');
 });
+
+test('setRetentionMs hides rows without forgetting them', async () => {
+  const HOUR = 60 * 60 * 1000;
+  const now = 10 * HOUR;
+  const store = makeStore({
+    a: { id: 'a', cwd: '/repo/app', title: 'A', status: 'finished', failed: false, updatedAt: now - 2 * HOUR, finishedAt: now - 2 * HOUR, seenAt: 0 },
+  });
+  const { tracker } = makeTracker({ agents: [], store, clock: () => now });
+  await tracker.load();
+  assert.equal(tracker.getSnapshot().unread, 1);
+  assert.deepEqual(tracker.getSnapshot().flatRows.map(row => row.id), ['a']);
+
+  assert.equal(tracker.setRetentionMs(HOUR), true);
+  assert.equal(tracker.getSnapshot().unread, 0);
+  assert.equal(tracker.getSnapshot().flatRows.length, 0);
+
+  // Narrowing only hides: restoring the window brings the stored row back
+  // without a reload, which is the whole point of the /settings control.
+  assert.equal(tracker.setRetentionMs(6 * HOUR), true);
+  assert.equal(tracker.getSnapshot().unread, 1);
+  assert.deepEqual(tracker.getSnapshot().flatRows.map(row => row.id), ['a']);
+  assert.equal(tracker.setRetentionMs(6 * HOUR), false);
+});
+
+test('widening the window restores rows that were hidden at load time', async () => {
+  const HOUR = 60 * 60 * 1000;
+  const DAY = 24 * HOUR;
+  const now = 30 * DAY;
+  const store = makeStore({
+    old: { id: 'old', cwd: '/repo/app', title: 'Old', status: 'finished', failed: false, updatedAt: now - 20 * DAY, finishedAt: now - 20 * DAY, seenAt: 0 },
+  });
+  // Default seven-day window: the row is restored from disk (inside the
+  // 30-day storage horizon) but not displayed.
+  const { tracker } = makeTracker({ agents: [], store, clock: () => now });
+  await tracker.load();
+  assert.equal(tracker.getSnapshot().flatRows.length, 0);
+  assert.equal(tracker.getSnapshot().unread, 0);
+
+  // Invalid input falls back to the default window, not to "everything".
+  assert.equal(tracker.setRetentionMs(Number.NaN), false);
+  assert.equal(tracker.setRetentionMs(-1), false);
+  assert.equal(tracker.getSnapshot().flatRows.length, 0);
+
+  // 60 days asks for more than the documented maximum; it clamps to 30.
+  assert.equal(tracker.setRetentionMs(60 * DAY), true);
+  assert.deepEqual(tracker.getSnapshot().flatRows.map(row => row.id), ['old']);
+  assert.equal(tracker.getSnapshot().unread, 1);
+});
+
+test('the storage horizon still forgets rows past the largest window', async () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  let clock = 0;
+  const store = makeStore({
+    a: { id: 'a', cwd: '/repo/app', title: 'A', status: 'finished', failed: false, updatedAt: 0, finishedAt: 0, seenAt: 1 },
+  });
+  const { tracker } = makeTracker({ agents: [], store, clock: () => clock, retentionMs: 7 * DAY });
+  await tracker.load();
+  assert.deepEqual(tracker.getSnapshot().flatRows.map(row => row.id), ['a']);
+
+  clock = 31 * DAY;
+  tracker.reconcile();
+  assert.equal(tracker.getSnapshot().flatRows.length, 0);
+  // The prune is persisted, so widening the window cannot resurrect it.
+  assert.deepEqual(store.saves.at(-1), {});
+  tracker.setRetentionMs(30 * DAY);
+  assert.equal(tracker.getSnapshot().flatRows.length, 0);
+});
+
+test('a zero-day window keeps unread rows and widens back', async () => {
+  const HOUR = 60 * 60 * 1000;
+  const now = 10 * HOUR;
+  const store = makeStore({
+    unread: { id: 'unread', cwd: '/repo/app', title: 'U', status: 'finished', failed: false, updatedAt: now - HOUR, finishedAt: now - HOUR, seenAt: 0 },
+    read: { id: 'read', cwd: '/repo/app', title: 'R', status: 'finished', failed: false, updatedAt: now - 2 * HOUR, finishedAt: now - 2 * HOUR, seenAt: now - 2 * HOUR },
+  });
+  const { tracker } = makeTracker({ agents: [], store, clock: () => now, retentionMs: 0 });
+  await tracker.load();
+  assert.deepEqual(tracker.getSnapshot().flatRows.map(row => row.id), ['unread']);
+  assert.equal(tracker.getSnapshot().unread, 1);
+
+  tracker.setRetentionMs(7 * 24 * HOUR);
+  assert.deepEqual(tracker.getSnapshot().flatRows.map(row => row.id).sort(), ['read', 'unread']);
+});
