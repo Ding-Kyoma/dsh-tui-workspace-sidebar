@@ -8,7 +8,8 @@ patches.
 
 - Node.js `^22.19 || >=24` (CI runs 22.19 and 24).
 - npm (the repository ships a `package-lock.json`).
-- dsh-TUI 0.17.0 for a real end-to-end check.
+- dsh-TUI 0.17.0 or newer for a real end-to-end check (0.20.x is the current
+  line).
 
 ## Setup
 
@@ -29,6 +30,9 @@ npm pack --dry-run       # inspect the published surface
 There is no build step: the package publishes the ESM sources in place. Tests
 use temporary directories and never read or write the real `~/.dsh-tui` state.
 
+`npm run check:manifest` also verifies that both READMEs advertise the current
+package version and keep the `sidePanel.splitEnabled` prerequisite.
+
 ## Pull requests
 
 - Keep the change focused; include a regression test for a behavior change.
@@ -45,8 +49,8 @@ use temporary directories and never read or write the real `~/.dsh-tui` state.
 
 The repository is tag-driven:
 
-1. Update `package.json`, `dsh-plugin.json` and `CHANGELOG.md` to the same
-   version, then run the checks.
+1. Update `package.json`, `dsh-plugin.json`, `CHANGELOG.md` and the `Status`
+   line in **both** READMEs to the same version, then run the checks.
 2. Trusted publishing is configured for this repository (GitHub Actions,
    workflow `publish.yml`); no `NPM_TOKEN` secret is needed. For a brand-new
    package, publish the first version manually, then add the trusted publisher
