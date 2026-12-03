@@ -11,7 +11,7 @@
 # package declares `dsh.bundle.patch`, to `dsh.profile.bundles`.
 #
 # Tune it by id from the profile's own cordis.patch.yml, or live in
-# `/settings -> Workspace sidebar -> Recent days` (0-30 days, applied without
+# `/settings -> Workspace sidebar -> Recent days` (0-90 days, applied without
 # a restart). A row patch replaces the whole `config`, so restate every key you
 # need:
 #
@@ -20,7 +20,7 @@
 #       lang: zh
 #       stateFile: ~/.dsh-tui/workspace-sidebar.json
 #       shortcut: alt+w
-#       retentionHours: 168 # visible window in hours (7 days); 0 = hide once read; rows stay stored up to 30 days
+#       retentionHours: 168 # visible window in hours (7 days); 0 = hide once read; rows stay stored up to 90 days
 #       relayQuestions: true # park a background ask and show the green dot; false only disables parking (the dot for an ask already on screen stays)
 #
 - insert:

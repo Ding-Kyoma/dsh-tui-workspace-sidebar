@@ -138,7 +138,7 @@ test('normalizeConfig: retentionHours defaults, accepts fractions, zero, and cla
   assert.equal(normalizeConfig({ retentionHours: 0.001 }).retentionHours, 0.001);
   assert.equal(normalizeConfig({ retentionHours: -1 }).retentionHours, 168);
   assert.equal(normalizeConfig({ retentionHours: 'abc' }).retentionHours, 168);
-  assert.equal(normalizeConfig({ retentionHours: 10_000 }).retentionHours, 720);
+  assert.equal(normalizeConfig({ retentionHours: 10_000 }).retentionHours, 2160);
 });
 
 test('normalizeConfig: relayQuestions defaults on and only an explicit false disables it', () => {
@@ -295,7 +295,8 @@ test('apply registers the /settings card under the activation entry id', async (
   assert.equal(field.label, 'Recent days');
   assert.equal(field.format(336), '14');
   assert.deepEqual(field.parse('14'), { kind: 'set', value: 336 });
-  assert.equal(field.parse('45'), undefined);
+  assert.deepEqual(field.parse('90'), { kind: 'set', value: 2160 });
+  assert.equal(field.parse('91'), undefined);
 });
 
 test('apply keeps working when the host has no settings seam', async () => {

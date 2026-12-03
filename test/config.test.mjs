@@ -69,7 +69,9 @@ test('retentionHoursOf reads through a volatile reference and clamps the range',
   assert.equal(retentionHoursOf({ retentionHours: { get: () => 336 } }), 336);
   assert.equal(retentionHoursOf({ retentionHours: 0 }), 0);
   assert.equal(retentionHoursOf({ retentionHours: 1.5 }), 1.5);
-  assert.equal(retentionHoursOf({ retentionHours: 900 }), 720);
+  // 900 hours is 37.5 days: inside the 90-day range, no longer clamped.
+  assert.equal(retentionHoursOf({ retentionHours: 900 }), 900);
+  assert.equal(retentionHoursOf({ retentionHours: 3000 }), 2160);
   assert.equal(retentionHoursOf({ retentionHours: -4 }), DEFAULT_RETENTION_HOURS);
   assert.equal(retentionHoursOf({ retentionHours: 'nope' }), DEFAULT_RETENTION_HOURS);
   assert.equal(retentionHoursOf({}), DEFAULT_RETENTION_HOURS);
@@ -97,9 +99,10 @@ test('the settings card edits days and stores hours', () => {
   assert.deepEqual(field.parse(' 1.5 '), { kind: 'set', value: 36 });
   assert.deepEqual(field.parse('0'), { kind: 'set', value: 0 });
   assert.deepEqual(field.parse('30'), { kind: 'set', value: 720 });
+  assert.deepEqual(field.parse('90'), { kind: 'set', value: 2160 });
   assert.deepEqual(field.parse(''), { kind: 'clear' });
   assert.deepEqual(field.parse('   '), { kind: 'clear' });
-  assert.equal(field.parse('31'), undefined);
+  assert.equal(field.parse('90.5'), undefined);
   assert.equal(field.parse('-1'), undefined);
   assert.equal(field.parse('seven'), undefined);
   assert.equal(field.parse('Infinity'), undefined);

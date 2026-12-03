@@ -747,12 +747,12 @@ test('setRetentionMs hides rows without forgetting them', async () => {
 test('widening the window restores rows that were hidden at load time', async () => {
   const HOUR = 60 * 60 * 1000;
   const DAY = 24 * HOUR;
-  const now = 30 * DAY;
+  const now = 45 * DAY;
   const store = makeStore({
-    old: { id: 'old', cwd: '/repo/app', title: 'Old', status: 'finished', failed: false, updatedAt: now - 20 * DAY, finishedAt: now - 20 * DAY, seenAt: 0 },
+    old: { id: 'old', cwd: '/repo/app', title: 'Old', status: 'finished', failed: false, updatedAt: now - 42 * DAY, finishedAt: now - 42 * DAY, seenAt: 0 },
   });
   // Default seven-day window: the row is restored from disk (inside the
-  // 30-day storage horizon) but not displayed.
+  // 90-day storage horizon) but not displayed.
   const { tracker } = makeTracker({ agents: [], store, clock: () => now });
   await tracker.load();
   assert.equal(tracker.getSnapshot().flatRows.length, 0);
@@ -763,10 +763,12 @@ test('widening the window restores rows that were hidden at load time', async ()
   assert.equal(tracker.setRetentionMs(-1), false);
   assert.equal(tracker.getSnapshot().flatRows.length, 0);
 
-  // 60 days asks for more than the documented maximum; it clamps to 30.
+  // 42 days is inside the extended 90-day range; 120 clamps to 90.
   assert.equal(tracker.setRetentionMs(60 * DAY), true);
   assert.deepEqual(tracker.getSnapshot().flatRows.map(row => row.id), ['old']);
   assert.equal(tracker.getSnapshot().unread, 1);
+  assert.equal(tracker.setRetentionMs(120 * DAY), true);
+  assert.deepEqual(tracker.getSnapshot().flatRows.map(row => row.id), ['old']);
 });
 
 test('the storage horizon still forgets rows past the largest window', async () => {
@@ -779,12 +781,12 @@ test('the storage horizon still forgets rows past the largest window', async () 
   await tracker.load();
   assert.deepEqual(tracker.getSnapshot().flatRows.map(row => row.id), ['a']);
 
-  clock = 31 * DAY;
+  clock = 91 * DAY;
   tracker.reconcile();
   assert.equal(tracker.getSnapshot().flatRows.length, 0);
   // The prune is persisted, so widening the window cannot resurrect it.
   assert.deepEqual(store.saves.at(-1), {});
-  tracker.setRetentionMs(30 * DAY);
+  tracker.setRetentionMs(90 * DAY);
   assert.equal(tracker.getSnapshot().flatRows.length, 0);
 });
 

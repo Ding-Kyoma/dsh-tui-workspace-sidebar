@@ -135,7 +135,7 @@ Each project lists at most **10 already-read** conversations. Running, waiting
 and unread rows are never capped, and the attached conversation always keeps a
 slot: when it is an older read row it displaces the tenth, so the panel never
 loses the row you are on. The cap is display-only — the state file still retains
-everything inside the 30-day storage horizon, so the next-oldest conversation
+everything inside the 90-day storage horizon, so the next-oldest conversation
 appears when one of the kept rows leaves the visible window.
 
 The ten-row cap also adapts to the panel height. The panel body is a fixed
@@ -238,7 +238,7 @@ The plugin also registers:
 ## Config
 
 The inbox window can be changed while the TUI is running: open `/settings`,
-find the **Workspace sidebar** card and edit **Recent days** (0–30, default 7,
+find the **Workspace sidebar** card and edit **Recent days** (0–90, default 7,
 fractions allowed). Saving applies on the next paint — no restart — because the
 field writes the live `retentionHours` value through the host's volatile-config
 seam. The same key works when written by hand in the profile patch below.
@@ -257,13 +257,13 @@ replaces the whole `config`, so restate every key you need):
 ```
 
 `retentionHours` accepts fractions (useful to watch the sweep happen) and is
-capped at 720 (30 days). The default is 168 (7 days). The row cap of 300 stays
+capped at 2160 (90 days). The default is 168 (7 days). The row cap of 300 stays
 as a hard bound.
 
 The visible window is shorter than the stored history on purpose: the state
-file remembers rows for up to 30 days, so narrowing the window only hides them
+file remembers rows for up to 90 days, so narrowing the window only hides them
 and widening it brings conversations back (including after a restart). Rows
-older than 30 days are pruned. This is what makes the `/settings` field
+older than 90 days are pruned. This is what makes the `/settings` field
 reversible instead of destructive.
 
 `relayQuestions` is on by default. It is the parking fallback for background
@@ -486,9 +486,9 @@ rename, debounced writes):
 A row persisted as `running` is dropped on the next start: the previous
 process died mid-turn, so there is nothing this process can report about it.
 Finished rows survive restarts with their titles and read state — read ones
-included, for up to 30 days. The panel shows only the configured window
+included, for up to 90 days. The panel shows only the configured window
 (`retentionHours`); a row outside it is hidden, not deleted, so raising the
-window brings it back without a reload. Rows past the 30-day storage horizon
+window brings it back without a reload. Rows past the 90-day storage horizon
 (or beyond the 300-row cap) are pruned, and a hidden panel still hides rows at
 the visible deadline and evicts them at the storage deadline through one
 unref'd timer, so the tab badge shrinks without being opened. The `waiting` /
@@ -498,7 +498,7 @@ corrupt file is preserved as `workspace-sidebar.json.corrupt-<epoch>` before an
 empty state is used.
 
 Raising `retentionHours` is forward-looking past the storage horizon: a row
-that was already pruned is not rebuilt from the session logs. Within 30 days it
+that was already pruned is not rebuilt from the session logs. Within 90 days it
 is still stored, so the wider window shows it again. Resuming a pruned
 conversation makes it a live row again.
 
