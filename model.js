@@ -28,9 +28,10 @@ export const DEFAULT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
  * It doubles as the state file's horizon: rows are remembered for this long
  * even when the visible window is narrower, so widening the window brings
  * conversations back instead of silently losing the ones the smaller window
- * only hid.
+ * only hid. Ninety days is a quarter — the largest range the settings field
+ * offers, and the point past which a row is finally forgotten.
  */
-export const MAX_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+export const MAX_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 
 /** Finished-unread rows are highlighted for this long after they land. */
 export const FRESH_FINISH_MS = 4_000;

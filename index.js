@@ -40,7 +40,7 @@ export const PANEL_ORDER = 10;
 export const DEFAULT_SHORTCUT = 'alt+w';
 /** Finished conversations linger this long after their last activity. */
 export const DEFAULT_RETENTION_HOURS = 7 * 24;
-/** A month is plenty; the state file's 300-row cap bounds memory long before that. */
+/** A quarter is plenty; the state file's 300-row cap bounds memory long before that. */
 const MAX_RETENTION_HOURS = MAX_RETENTION_MS / (60 * 60 * 1000);
 const HOUR_MS = 60 * 60 * 1000;
 /**
@@ -153,7 +153,7 @@ function daysDraftOf(value) {
 
 /**
  * Parse a days draft back to stored hours. An empty draft clears the user
- * override; anything outside 0-30 days (or not a number) is rejected, which
+ * override; anything outside 0-90 days (or not a number) is rejected, which
  * makes the settings screen block the save instead of writing junk.
  * @param {string} text
  * @returns {{kind: 'set', value: number} | {kind: 'clear'} | undefined}

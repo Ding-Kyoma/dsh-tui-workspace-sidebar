@@ -34,8 +34,8 @@ export const SETTINGS_COPY = {
   daysLabel: 'Recent days',
   daysLabelZh: '最近天数',
   daysPlaceholder: '7',
-  daysHint: 'Finished conversations stay in the inbox for this many days (0-30, default 7). 0 hides them as soon as they are read. Saving applies immediately, and a wider window also brings back conversations the narrower one hid.',
-  daysHintZh: '已完成的会话在收件箱里保留多少天（0–30，默认 7）。0 表示读过即隐藏。保存后立即生效；调大窗口会把之前被较小窗口隐藏的会话重新带回来。',
+  daysHint: 'Finished conversations stay in the inbox for this many days (0-90, default 7). 0 hides them as soon as they are read. Saving applies immediately, and a wider window also brings back conversations the narrower one hid.',
+  daysHintZh: '已完成的会话在收件箱里保留多少天（0–90，默认 7）。0 表示读过即隐藏。保存后立即生效；调大窗口会把之前被较小窗口隐藏的会话重新带回来。',
 };
 
 const ZH = {
