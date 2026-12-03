@@ -4,9 +4,15 @@
  * One tracker per plugin activation. It folds the core agent registry (and its
  * `agent/created|status|disposed` events) into the tiny row set the panel
  * shows: conversations that are running now, or that finished recently enough
- * to still be worth a glance (the retention window, seven days by default).
- * Reading a row does not remove it; it settles into the dim "seen" state and
- * is swept when the window closes.
+ * to still be worth a glance (the retention window, seven days by default and
+ * editable from `/settings`). Reading a row does not remove it; it settles into
+ * the dim "seen" state and is swept when the window closes.
+ *
+ * The visible window and the stored history are deliberately separate. A row
+ * that leaves the configured window is only hidden; it stays in memory and in
+ * the state file until the longer storage horizon (the largest selectable
+ * window) closes, so widening the window in `/settings` can bring it back
+ * instead of requiring a restart or a session-log scan.
  *
  * No session files are read. A live agent carries its own session object with
  * the full event log in memory, which is exactly the projection `/resume`
@@ -36,6 +42,8 @@
 
 import {
   DEFAULT_RETENTION_MS,
+  MAX_RETENTION_MS,
+  activityAt,
   applyRowState,
   buildGroups,
   emptyFold,
@@ -44,7 +52,6 @@ import {
   isUnread,
   isVisible,
   isWaiting,
-  nextExpiry,
   normalizeCwd,
   pruneRows,
 } from './model.js';
@@ -142,6 +149,7 @@ function sameRow(left, right) {
  *   probe?: () => string | undefined,
  *   maxRows?: number,
  *   retentionMs?: number,
+ *   storageMs?: number,
  * }} options
  */
 export function createTracker(options) {
@@ -150,9 +158,23 @@ export function createTracker(options) {
   const clock = typeof options.now === 'function' ? options.now : Date.now;
   const probe = typeof options.probe === 'function' ? options.probe : undefined;
   const maxRows = Number.isFinite(options.maxRows) && options.maxRows > 0 ? Math.floor(options.maxRows) : 300;
-  const retentionMs = Number.isFinite(options.retentionMs) && options.retentionMs >= 0
+  /**
+   * The visible window. `/settings` may retune it while the tracker runs; the
+   * rows themselves are kept for the longer storage horizon below.
+   */
+  let retentionMs = Number.isFinite(options.retentionMs) && options.retentionMs >= 0
     ? Number(options.retentionMs)
     : DEFAULT_RETENTION_MS;
+  /**
+   * How long a row is remembered after it leaves the visible window. Keeping
+   * the larger horizon makes changing the window in `/settings` reversible:
+   * a row that a narrower window hid is still in memory and in the state file,
+   * so widening the window brings it back. The 300-row cap remains the hard
+   * bound.
+   */
+  const storageMs = Number.isFinite(options.storageMs) && options.storageMs >= 0
+    ? Number(options.storageMs)
+    : Math.max(MAX_RETENTION_MS, retentionMs);
 
   /** @type {Map<string, any>} */
   const rows = new Map();
@@ -220,13 +242,46 @@ export function createTracker(options) {
   }
 
   /**
+   * The earliest moment the roster needs another sweep.
+   *
+   * Two horizons are in play. A visible row ages out of the configured window
+   * (`retentionMs`); a row the window already hid stays in memory until the
+   * storage horizon (`storageMs`) closes, so a future widening can still show
+   * it. Visible unread rows never expire on their own — they are what "needs
+   * attention" means — so a zero window must not schedule them forever.
+   *
+   * @param {number} now
+   * @returns {number} epoch milliseconds, or 0 when nothing can expire
+   */
+  function nextSweepAt(now) {
+    let earliest = 0;
+    for (const [id, row] of rows) {
+      if (!row || row.status === 'running' || isWaiting(row)) continue;
+      if (currentId !== '' && id === currentId) continue;
+      if (isVisible(row, { currentId, now, retentionMs })) {
+        if (retentionMs <= 0) continue;
+        const deadline = activityAt(row) + retentionMs;
+        if (earliest === 0 || deadline < earliest) earliest = deadline;
+        continue;
+      }
+      const deadline = activityAt(row) + storageMs;
+      // A hidden row already past the storage horizon is due now: reconcile
+      // on the next tick instead of waiting for an unrelated event.
+      if (deadline <= now) return now;
+      if (earliest === 0 || deadline < earliest) earliest = deadline;
+    }
+    return earliest;
+  }
+
+  /**
    * The panel refreshes once a second while it is visible, but a hidden panel
-   * must still drop expired rows and shrink the badge on time. One unref'd
-   * timer points at the next expiry instead of polling.
+   * must still hide rows at the visible deadline, shrink the badge, and evict
+   * rows past the storage horizon. One unref'd timer points at the next sweep
+   * instead of polling.
    */
   function scheduleExpiry() {
     if (disposed) return;
-    const at = nextExpiry(rows, retentionMs, currentId);
+    const at = nextSweepAt(clock());
     if (at === expiryAt) return;
     expiryAt = at;
     if (expiryTimer !== undefined) {
@@ -315,9 +370,13 @@ export function createTracker(options) {
   }
 
   function unreadRows() {
+    const now = clock();
     const out = [];
     for (const [id, row] of rows) {
       if (!isInboxRow(row)) continue;
+      // The badge follows the visible window, not the storage horizon: a row
+      // the panel hides by age must not keep the tab count alive.
+      if (!isVisible(row, { currentId, now, retentionMs })) continue;
       if (currentId !== '' && id === currentId) continue;
       if (isAttention(row)) out.push(row);
     }
@@ -409,9 +468,9 @@ export function createTracker(options) {
       now,
     });
     if (next === undefined) return false;
-    if (!isVisible(next, { currentId, now, retentionMs })) {
-      // Outlived the retention window, or a zero window that only keeps unread
-      // rows. A never-tracked unseen row is simply ignored.
+    if (!isVisible(next, { currentId, now, retentionMs: storageMs })) {
+      // Outlived even the storage horizon. A row the visible window merely
+      // hides stays tracked: widening the window later must bring it back.
       if (prev === undefined) return false;
       forgetRow(id);
       return true;
@@ -438,6 +497,30 @@ export function createTracker(options) {
     if (changed) persist();
     bump();
     return changed;
+  }
+
+  /**
+   * Retune the visible retention window at runtime (the `/settings` card).
+   *
+   * Rows are never dropped here: a narrower window hides them, a wider one
+   * reveals them again, and only the longer storage horizon sweeps them. The
+   * expiry timer is re-armed from scratch because the old deadline belongs to
+   * the old window.
+   *
+   * @param {number} value milliseconds
+   * @returns {boolean} whether the window changed
+   */
+  function setRetentionMs(value) {
+    if (disposed) return false;
+    const next = Number.isFinite(value) && value >= 0
+      ? Math.min(Number(value), MAX_RETENTION_MS)
+      : DEFAULT_RETENTION_MS;
+    if (next === retentionMs) return false;
+    retentionMs = next;
+    expiryAt = 0;
+    reconcile();
+    bump();
+    return true;
   }
 
   /**
@@ -543,13 +626,14 @@ export function createTracker(options) {
         changed = true;
       }
     }
-    if (pruneRows(rows, maxRows, now, { currentId, retentionMs }) > 0) changed = true;
+    if (pruneRows(rows, maxRows, now, { currentId, retentionMs: storageMs }) > 0) changed = true;
     sweepFirstSeen();
 
-    if (changed) {
-      persist();
-      bump();
-    }
+    if (changed) persist();
+    // Time alone can change the visible set: a row can age out of the window
+    // while its stored copy remains. Reconcile repaints even when no row
+    // changed, or the panel and badge would keep serving the pre-expiry view.
+    bump();
     return changed;
   }
 
@@ -591,7 +675,7 @@ export function createTracker(options) {
       currentId,
       now,
     });
-    if (next !== undefined && isVisible(next, { currentId, now, retentionMs })) rows.set(id, next);
+    if (next !== undefined && isVisible(next, { currentId, now, retentionMs: storageMs })) rows.set(id, next);
     else forgetRow(id);
     persist();
     bump();
@@ -693,8 +777,9 @@ export function createTracker(options) {
         // is history now, not an unfinished task this process can report on.
         if (row.status !== 'finished') continue;
         // Read rows are restored too: "finished a week ago" is exactly the
-        // horizon this list is meant to keep.
-        if (!isVisible(row, { currentId, now, retentionMs })) continue;
+        // horizon this list is meant to remember. The display window may hide
+        // them now; widening it later brings them back.
+        if (!isVisible(row, { currentId, now, retentionMs: storageMs })) continue;
         if (rows.has(id)) continue;
         rows.set(id, { ...row });
       }
@@ -704,7 +789,7 @@ export function createTracker(options) {
       if (attached && attached.status === 'finished' && isUnread(attached)) {
         attached.seenAt = Math.max(Number(attached.finishedAt) || 0, now);
       }
-      pruneRows(rows, maxRows, now, { currentId, retentionMs });
+      pruneRows(rows, maxRows, now, { currentId, retentionMs: storageMs });
       sweepFirstSeen();
       // Read the ledger before the first bump so a removed workspace's
       // persisted rows never flash back onto the panel on startup.
@@ -856,6 +941,7 @@ export function createTracker(options) {
     markSeen,
     setCurrent,
     setWaiting,
+    setRetentionMs,
     getCurrentId,
     setPanelVisible,
     setPanelHandle,

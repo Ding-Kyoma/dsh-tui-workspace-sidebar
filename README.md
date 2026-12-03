@@ -14,7 +14,7 @@ This is a community plugin, not an official dsh-TUI component. It is built
 against dsh-TUI 0.17.0's public panel, scene, shortcut and plugin-host
 declarations; those declarations are unchanged through 0.20.2.
 
-> **Status:** published as `dsh-tui-workspace-sidebar@0.1.8`. Install with
+> **Status:** published as `dsh-tui-workspace-sidebar@0.2.0`. Install with
 > `dsh plugin --profile dsh-tui add dsh-tui-workspace-sidebar`; the checkout
 > install below remains available for development.
 
@@ -101,12 +101,13 @@ parked question stays visible so its blocked turn can still be answered. On a
 host without the durable ledger service (lite/non-DSH kernels) the inbox keeps
 its previous fail-open behaviour and lists the rows restored from disk.
 
-A finished conversation — read or unread — is swept once it has been idle for
-**7 days** (`retentionHours`, configurable). The attached conversation is
-always listed and is the default selection: a `❯` cursor marks it while the
-panel has focus, and a tinted title keeps it findable otherwise. Its row is
-never filled; only the row under the mouse gets the highlight background. It is
-pinned regardless of age while you are in it.
+A finished conversation — read or unread — leaves the panel once it has been
+idle for the configured window: **7 days by default**, editable live in
+`/settings → Workspace sidebar → Recent days` or through `retentionHours`. The
+attached conversation is always listed and is the default selection: a `❯`
+cursor marks it while the panel has focus, and a tinted title keeps it findable
+otherwise. Its row is never filled; only the row under the mouse gets the
+highlight background. It is pinned regardless of age while you are in it.
 
 Inside a project, rows are grouped by what wants attention first: **finished but
 unread** conversations and **parked questions** lead, then **running** ones, then
@@ -134,8 +135,8 @@ Each project lists at most **10 already-read** conversations. Running, waiting
 and unread rows are never capped, and the attached conversation always keeps a
 slot: when it is an older read row it displaces the tenth, so the panel never
 loses the row you are on. The cap is display-only — the state file still retains
-everything the retention window allows, so the next-oldest conversation appears
-when one of the kept rows expires.
+everything inside the 30-day storage horizon, so the next-oldest conversation
+appears when one of the kept rows leaves the visible window.
 
 The ten-row cap also adapts to the panel height. The panel body is a fixed
 number of lines, and each project heading takes one of them; with many
@@ -224,7 +225,7 @@ The plugin also registers:
 
 | File | Role |
 | --- | --- |
-| `index.js` | Cordis entry: `name` / `Config` / `apply`, panel + scene + command + shortcut wiring |
+| `index.js` | Cordis entry: `name` / `Config` / `apply`, panel + scene + settings card + command + shortcut wiring |
 | `model.js` | Pure row/group/order/glyph rules, no I/O |
 | `tracker.js` | Folds the live agent registry and session events into rows |
 | `store.js` | Debounced, atomic, quarantining JSON state |
@@ -236,6 +237,12 @@ The plugin also registers:
 
 ## Config
 
+The inbox window can be changed while the TUI is running: open `/settings`,
+find the **Workspace sidebar** card and edit **Recent days** (0–30, default 7,
+fractions allowed). Saving applies on the next paint — no restart — because the
+field writes the live `retentionHours` value through the host's volatile-config
+seam. The same key works when written by hand in the profile patch below.
+
 Patch the row by id in the profile's own `cordis.patch.yml` (a row patch
 replaces the whole `config`, so restate every key you need):
 
@@ -245,13 +252,19 @@ replaces the whole `config`, so restate every key you need):
     lang: auto                                  # auto | zh | en
     stateFile: ~/.dsh-tui/workspace-sidebar.json
     shortcut: alt+w                             # off disables it
-    retentionHours: 168                         # 7 days; 0 = drop a row as soon as it is read
+    retentionHours: 168                         # recent days x 24; 0 = drop a row as soon as it is read
     relayQuestions: true                        # false disables parking background questions
 ```
 
 `retentionHours` accepts fractions (useful to watch the sweep happen) and is
 capped at 720 (30 days). The default is 168 (7 days). The row cap of 300 stays
 as a hard bound.
+
+The visible window is shorter than the stored history on purpose: the state
+file remembers rows for up to 30 days, so narrowing the window only hides them
+and widening it brings conversations back (including after a restart). Rows
+older than 30 days are pruned. This is what makes the `/settings` field
+reversible instead of destructive.
 
 `relayQuestions` is on by default. It is the parking fallback for background
 `ask_user_question` / `exit_plan_mode` (see below); set it to `false` if the
@@ -473,17 +486,21 @@ rename, debounced writes):
 A row persisted as `running` is dropped on the next start: the previous
 process died mid-turn, so there is nothing this process can report about it.
 Finished rows survive restarts with their titles and read state — read ones
-included, until their retention window closes. Rows past `retentionHours` (or
-beyond the 300-row cap) are pruned, and a hidden panel still sweeps them on
-time through one unref'd timer, so the tab badge shrinks without being opened.
-The `waiting` / `waitingAt` flags are in-memory only: the store's field
-whitelist drops them, so a restart never shows a green dot for a question whose
-tool call is gone. A corrupt file is preserved as
-`workspace-sidebar.json.corrupt-<epoch>` before an empty state is used.
+included, for up to 30 days. The panel shows only the configured window
+(`retentionHours`); a row outside it is hidden, not deleted, so raising the
+window brings it back without a reload. Rows past the 30-day storage horizon
+(or beyond the 300-row cap) are pruned, and a hidden panel still hides rows at
+the visible deadline and evicts them at the storage deadline through one
+unref'd timer, so the tab badge shrinks without being opened. The `waiting` /
+`waitingAt` flags are in-memory only: the store's field whitelist drops them,
+so a restart never shows a green dot for a question whose tool call is gone. A
+corrupt file is preserved as `workspace-sidebar.json.corrupt-<epoch>` before an
+empty state is used.
 
-Raising `retentionHours` is forward-looking: a row that was already pruned is
-not rebuilt from the session logs. Resuming that conversation makes it a live
-row again.
+Raising `retentionHours` is forward-looking past the storage horizon: a row
+that was already pruned is not rebuilt from the session logs. Within 30 days it
+is still stored, so the wider window shows it again. Resuming a pruned
+conversation makes it a live row again.
 
 ## Privacy and local data
 
