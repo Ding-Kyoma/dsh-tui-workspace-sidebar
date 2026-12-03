@@ -194,6 +194,25 @@ check('package.files includes README.zh-CN.md', files.includes('README.zh-CN.md'
 check('README links to the Chinese README', readme.includes('README.zh-CN.md'));
 check('Chinese README links back to the English README', zhReadme.includes('README.md'));
 
+const advertisedVersions = (text) => [
+  ...text.matchAll(/dsh-tui-workspace-sidebar@(\d+\.\d+\.\d+)/gu),
+].map(match => match[1]);
+for (const [label, text] of [
+  ['README.md', readme],
+  ['README.zh-CN.md', zhReadme],
+]) {
+  const versions = advertisedVersions(text);
+  check(
+    `${label} advertises the current package version`,
+    versions.length > 0 && versions.every(version => version === pkg.version),
+    versions.join(', ') || 'no version found',
+  );
+  check(
+    `${label} documents the sidePanel.splitEnabled prerequisite`,
+    text.includes('sidePanel.splitEnabled'),
+  );
+}
+
 let patch = '';
 try {
   patch = readText('cordis.patch.yml');

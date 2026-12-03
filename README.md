@@ -11,7 +11,8 @@ A light right-side panel for [dsh-TUI](https://github.com/ccch1mneyyy/dsh-TUI)
 **what is running, what finished while I was not looking, and where am I?**
 
 This is a community plugin, not an official dsh-TUI component. It is built
-against dsh-TUI 0.17.0 and uses only public host seams.
+against dsh-TUI 0.17.0's public panel, scene, shortcut and plugin-host
+declarations; those declarations are unchanged through 0.20.2.
 
 > **Status:** published as `dsh-tui-workspace-sidebar@0.1.8`. Install with
 > `dsh plugin --profile dsh-tui add dsh-tui-workspace-sidebar`; the checkout
@@ -161,7 +162,20 @@ that row sits deep in the list.
 
 ## Install
 
-Requires Node.js `^22.19 || >=24` and dsh-TUI 0.17.0.
+Requires Node.js `^22.19 || >=24` and dsh-TUI 0.17.0 or newer. The panel,
+scene, shortcut and plugin-host declarations used here are unchanged through
+0.20.2.
+
+> **The inbox is a side-column surface.** It renders only in dsh-TUI's split
+> layout, so `/settings` → **Side panel** → **Split layout**
+> (`dsh-tui.sidePanel.splitEnabled`, on by default) must be enabled, and the
+> terminal must be full-screen with a content area of at least 93 columns.
+> The panel has no full-screen form: with the split layout off, `/ws` and
+> `alt+w` have nowhere to draw the inbox. If you see the host's fallback notice
+> ("Sidebar needs fullscreen and ≥93 content columns; this panel has no
+> fullscreen form"), it names two of the gates but never mentions
+> `splitEnabled` — the one this panel cannot work around. Re-enable the split
+> layout; no reinstall or restart is required.
 
 Install from npm:
 
@@ -197,8 +211,9 @@ The plugin also registers:
 
 ## Compatibility
 
-- dsh-TUI 0.17.0: the panel, scene, command and question seams used here are the
-  public 0.17.0 surfaces.
+- dsh-TUI 0.17.0 and newer: the panel, scene, command and question seams used
+  here are public surfaces. The `tuiPanels`, `tuiScenes`, `tuiShortcuts` and
+  `tuiPluginHost` declarations are unchanged through 0.20.2.
 - Community manifest v0.15 (`dsh.community`), host facet `v1alpha1`, with the
   `commands.dsh/v1alpha1#Command` contract and the `/ws` permission closure.
 - Node.js `^22.19 || >=24`.
@@ -493,6 +508,9 @@ the reporting path and the full data-handling note.
 
 ## Limitations
 
+- **Side-panel only.** There is no full-screen form, so the inbox cannot
+  render when the host's split layout is off or the content area is narrower
+  than 93 columns. See [Install](#install).
 - **Same process only.** The plugin folds the core agent registry
   (`ctx.agents`) and the live session event logs of this TUI process. dsh-tui
   0.17.0 exposes no cross-process roster, so conversations that only exist on
@@ -576,6 +594,9 @@ npm pack --dry-run
 There is no build step; the package ships the ESM sources directly. The test
 suite uses `node --test` and temporary directories, so it never touches the real
 `~/.dsh-tui` state. CI runs the same commands on Node 22.19 and 24.
+
+`npm run check:manifest` also verifies that both READMEs advertise the current
+package version and keep the `sidePanel.splitEnabled` prerequisite.
 
 Releases are tag-driven; see [CONTRIBUTING.md](CONTRIBUTING.md). 0.1.0 was
 bootstrapped with a manual publish; later releases use npm trusted publishing

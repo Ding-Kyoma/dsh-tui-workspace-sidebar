@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Documentation
+
+- Both READMEs now call out the `dsh-tui.sidePanel.splitEnabled` prerequisite:
+  the inbox is a split-column-only surface with no full-screen form, so it is
+  invisible when the host's split layout is off. The dsh-TUI baseline now says
+  "0.17.0 or newer" and records that the public panel/scene/shortcut/plugin-host
+  declarations are unchanged through 0.20.2. Fixed the Chinese README's stale
+  published-version line (0.1.3 → 0.1.8). `npm run check:manifest` guards both.
+
 ## [0.1.8] - 2026-11-21
 
 ### Fixed
@@ -102,6 +113,7 @@ All notable changes to this project are documented here. The format follows
   questions before running, running before done), and an exact anchor tie falls
   back to the first-seen slot, then to the path.
 
+[Unreleased]: https://github.com/Ding-Kyoma/dsh-tui-workspace-sidebar/compare/v0.1.8...HEAD
 [0.1.8]: https://github.com/Ding-Kyoma/dsh-tui-workspace-sidebar/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/Ding-Kyoma/dsh-tui-workspace-sidebar/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/Ding-Kyoma/dsh-tui-workspace-sidebar/compare/v0.1.5...v0.1.6
