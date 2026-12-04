@@ -84,6 +84,11 @@ test('normalizeConfig unwraps a live reference', () => {
 test('the settings card edits days and stores hours', () => {
   const section = settingsSectionFor();
   assert.equal(section.ns, DEFAULT_SETTINGS_NS);
+  assert.deepEqual(section.page, {
+    id: 'workspace-sidebar',
+    title: 'Workspace sidebar',
+    descriptions: { zh: '工作区侧栏' },
+  });
   assert.equal(section.fields.length, 1);
   const [field] = section.fields;
   assert.deepEqual(field.path, ['retentionHours']);

@@ -121,7 +121,7 @@ dsh plugin --profile dsh-tui add link:$PWD
 
 ## 配置
 
-不必重启也能改收件箱时间窗：打开 `/settings`，找到 **Workspace sidebar / 工作区侧栏** 卡片，编辑 **Recent days / 最近天数**（0–90，默认 7，允许小数）。保存后下一次绘制即生效——该字段通过宿主的 volatile 配置接缝写入运行中的 `retentionHours`。手写下面 profile patch 里的同一个键也同样有效。
+不必重启也能改收件箱时间窗：打开 `/settings`，切到 **工作区侧栏** 页，编辑 **最近天数**（0–90，默认 7，允许小数）。保存后下一次绘制即生效——该字段通过宿主的 volatile 配置接缝写入运行中的 `retentionHours`。手写下面 profile patch 里的同一个键也同样有效。
 
 在 profile 自己的 `cordis.patch.yml` 中按 id 修改该行（行补丁会替换整个 `config`，因此需要重新写出你需要的每个键）：
 
