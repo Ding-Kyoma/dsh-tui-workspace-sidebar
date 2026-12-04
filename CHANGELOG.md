@@ -10,10 +10,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- The inbox window is editable at runtime: `/settings` now shows a
-  **Workspace sidebar** card whose **Recent days** field sets how long a
+- The inbox window is editable at runtime: `/settings` now has a dedicated
+  **Workspace sidebar** tab whose **Recent days** field sets how long a
   finished conversation stays visible (0–90 days, default 7, fractions
-  allowed). Saving applies on the next paint without restarting the TUI,
+  allowed). The tab is deliberate: the host's own side-panel section owns
+  the "侧栏" group, and the default page is long enough that a card at its
+  bottom is easy to miss. Saving applies on the next paint without restarting the TUI,
   because the field writes the existing `retentionHours` key through the host's
   volatile-config seam; a hand-written value and the form describe the same
   setting. Invalid drafts (negative, above 90, not a number) block the save.
@@ -26,7 +28,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Documentation
 
-- Both READMEs describe the `/settings` card, the display-window/storage-horizon
+- Both READMEs describe the `/settings` tab, the display-window/storage-horizon
   split, and the updated meaning of raising `retentionHours`.
 - Both READMEs now call out the `dsh-tui.sidePanel.splitEnabled` prerequisite:
   the inbox is a split-column-only surface with no full-screen form, so it is

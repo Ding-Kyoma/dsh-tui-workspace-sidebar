@@ -238,8 +238,8 @@ The plugin also registers:
 ## Config
 
 The inbox window can be changed while the TUI is running: open `/settings`,
-find the **Workspace sidebar** card and edit **Recent days** (0–90, default 7,
-fractions allowed). Saving applies on the next paint — no restart — because the
+switch to the **Workspace sidebar** tab and edit **Recent days** (0–90,
+default 7, fractions allowed). Saving applies on the next paint — no restart — because the
 field writes the live `retentionHours` value through the host's volatile-config
 seam. The same key works when written by hand in the profile patch below.
 

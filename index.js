@@ -181,6 +181,14 @@ export function settingsSectionFor(ns = DEFAULT_SETTINGS_NS) {
     ns,
     title: SETTINGS_COPY.title,
     descriptions: { zh: SETTINGS_COPY.titleZh },
+    // The default page is long and the host's own side-panel section owns the
+    // "侧栏" group; a dedicated tab keeps this card one Tab away instead of
+    // below the fold or inside a group the plugin cannot join.
+    page: {
+      id: 'workspace-sidebar',
+      title: SETTINGS_COPY.title,
+      descriptions: { zh: SETTINGS_COPY.titleZh },
+    },
     fields: [
       {
         path: ['retentionHours'],

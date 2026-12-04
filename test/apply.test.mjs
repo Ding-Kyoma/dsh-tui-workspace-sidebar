@@ -288,6 +288,7 @@ test('apply registers the /settings card under the activation entry id', async (
   assert.equal(section.ns, 'hub-sidebar');
   assert.equal(section.title, 'Workspace sidebar');
   assert.deepEqual(section.descriptions, { zh: '工作区侧栏' });
+  assert.equal(section.page.id, 'workspace-sidebar');
   assert.equal(section.fields.length, 1);
   const [field] = section.fields;
   assert.deepEqual(field.path, ['retentionHours']);
